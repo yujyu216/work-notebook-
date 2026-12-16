@@ -76,6 +76,30 @@ footer{position:relative; z-index:1; padding:6px 16px; font-size:11.5px; color:v
 .tdue{font-size:12.5px; font-weight:900; margin-top:4px; color:var(--sub)}
 .tdue.soon{color:#C99A2E}
 .tdue.over{color:var(--red)}
+/* 週／月 切り替え */
+.viewtoggle{display:flex; gap:0; margin-top:12px; border:2px solid var(--line); border-radius:12px; overflow:hidden; background:#fff}
+.viewtoggle button{flex:1; padding:12px 4px; font-size:15.5px; font-weight:900; border:none; background:#fff; color:var(--sub); cursor:pointer}
+.viewtoggle button.on{background:var(--green); color:#fff}
+/* 月カレンダー */
+.calgrid{display:grid; grid-template-columns:repeat(7,1fr); gap:4px; margin-top:10px}
+.caldow{text-align:center; font-size:12.5px; font-weight:900; color:var(--sub); padding:4px 0}
+.caldow.workdow{color:var(--green-dk)}
+.caldow.sat{color:#4A6FA5}
+.caldow.sun{color:var(--red)}
+.calcell{min-height:66px; background:var(--card); border:2px solid var(--line); border-radius:10px; padding:4px 4px 5px; cursor:pointer; overflow:hidden}
+.calcell.work{background:#EDF3E4}
+.calcell.other{opacity:.45}
+.calcell.today{border-color:var(--yellow); box-shadow:0 0 0 2px var(--yellow-soft)}
+.calcell.sel{border-color:var(--green); box-shadow:0 0 0 2px var(--green)}
+.calnum{font-size:14px; font-weight:900; line-height:1.25}
+.calcell.work .calnum{color:var(--green-dk)}
+.calcell.sat .calnum{color:#4A6FA5}
+.calcell.sun .calnum{color:var(--red)}
+.calcell.today .calnum{display:inline-block; background:#C99A2E; color:#fff; border-radius:6px; padding:0 5px}
+.calvisit{font-size:10.5px; font-weight:700; line-height:1.35; margin-top:2px; background:#fff; border:1px solid var(--line); border-radius:5px; padding:1px 3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.calvisit.done{opacity:.5; text-decoration:line-through}
+.calmore{font-size:10.5px; font-weight:900; color:var(--green-dk); margin-top:2px}
+.callegend{font-size:12px; color:var(--sub); margin-top:8px; text-align:center}
 </style>
 </head>
 <body>
@@ -95,12 +119,10 @@ footer{position:relative; z-index:1; padding:6px 16px; font-size:11.5px; color:v
 
   <!-- スケジュール -->
   <section id="pane-schedule">
-    <div class="weeknav">
-      <button id="weekPrev">◀ 前の週</button>
-      <div class="weeklabel" id="weekLabel"></div>
-      <button id="weekNext">次の週 ▶</button>
+    <div class="viewtoggle">
+      <button id="viewWeek" class="on">週で見る</button>
+      <button id="viewMonth">月で見る</button>
     </div>
-    <div style="text-align:center; margin-top:8px"><button class="smallbtn" id="weekToday">今週に戻る</button></div>
     <div class="form" id="visitForm" style="display:none">
       <h2 id="visitFormTitle">➕ 訪問を追加</h2>
       <div class="f2">
@@ -114,7 +136,26 @@ footer{position:relative; z-index:1; padding:6px 16px; font-size:11.5px; color:v
         <button class="cancelbtn" id="v-cancel">やめる</button>
       </div>
     </div>
-    <div id="weekList"></div>
+    <div id="weekView">
+      <div class="weeknav">
+        <button id="weekPrev">◀ 前の週</button>
+        <div class="weeklabel" id="weekLabel"></div>
+        <button id="weekNext">次の週 ▶</button>
+      </div>
+      <div style="text-align:center; margin-top:8px"><button class="smallbtn" id="weekToday">今週に戻る</button></div>
+      <div id="weekList"></div>
+    </div>
+    <div id="monthView" style="display:none">
+      <div class="weeknav">
+        <button id="monthPrev">◀ 前の月</button>
+        <div class="weeklabel" id="monthLabel"></div>
+        <button id="monthNext">次の月 ▶</button>
+      </div>
+      <div style="text-align:center; margin-top:8px"><button class="smallbtn" id="monthToday">今月に戻る</button></div>
+      <div class="calgrid" id="calGrid"></div>
+      <p class="callegend">緑の日＝月・火・水（仕事の日）／日をタップすると訪問が見られます</p>
+      <div id="dayDetail"></div>
+    </div>
   </section>
 
   <!-- やること -->
@@ -189,6 +230,21 @@ $("tab-todos").addEventListener("click", ()=>setTab("todos"));
 /* ---------- スケジュール ---------- */
 let weekOffset = 0;
 let editingVisitId = null;
+let schedView = "week";
+try{ if(localStorage.getItem(KEY+"_view")==="month") schedView = "month"; }catch(e){}
+const now0 = new Date();
+let monthCursor = { y: now0.getFullYear(), m: now0.getMonth() };
+let selectedDayKey = todayKey();
+function setSchedView(v){
+  schedView = v;
+  try{ localStorage.setItem(KEY+"_view", v); }catch(e){}
+  $("viewWeek").classList.toggle("on", v==="week");
+  $("viewMonth").classList.toggle("on", v==="month");
+  $("weekView").style.display = v==="week" ? "" : "none";
+  $("monthView").style.display = v==="month" ? "" : "none";
+}
+$("viewWeek").addEventListener("click", ()=>setSchedView("week"));
+$("viewMonth").addEventListener("click", ()=>{ setSchedView("month"); renderMonth(); });
 
 function renderSchedule(){
   const monday = mondayOf(new Date());
@@ -205,30 +261,35 @@ function renderSchedule(){
     const k = dateKey(d);
     const dow = d.getDay(); // 1=月 2=火 3=水 が仕事の日
     const isWork = dow>=1 && dow<=3;
-    const visits = data.visits.filter(v=>v.date===k)
-      .sort((a,b)=> (a.time||"99:99").localeCompare(b.time||"99:99"));
+    const visits = visitsOf(k);
     html += '<div class="day '+(isWork?"work":"off")+(k===tk?" today":"")+'">';
     html += '<div class="dayhead"><div class="daydate">'+fmtDate(k)+'</div>';
     if(k===tk) html += '<span class="badge todayb">今日</span>';
     if(isWork) html += '<span class="badge">仕事</span>';
     html += '<button class="dayadd" data-add-visit="'+k+'">＋ 訪問</button></div>';
-    if(!visits.length){
-      html += '<div class="novisit">訪問の予定なし</div>';
-    }else{
-      visits.forEach(v=>{
-        html += '<div class="visit'+(v.done?" done":"")+'">';
-        html += '<button class="chk" data-visit-done="'+v.id+'" aria-label="訪問済み">'+(v.done?"✓":"")+'</button>';
-        html += '<div class="vbody"><div class="vstore">'+(v.time?'<span class="vtime">'+esc(v.time)+'</span>':"")+esc(v.store)+'</div>';
-        if(v.memo) html += '<div class="vmemo">'+esc(v.memo)+'</div>';
-        html += '</div><div class="vbtns">';
-        html += '<button class="smallbtn" data-visit-edit="'+v.id+'">✏️</button>';
-        html += '<button class="smallbtn danger" data-visit-del="'+v.id+'">🗑</button>';
-        html += '</div></div>';
-      });
-    }
+    html += visitsHtml(visits);
     html += '</div>';
   }
   $("weekList").innerHTML = html;
+}
+function visitsOf(k){
+  return data.visits.filter(v=>v.date===k)
+    .sort((a,b)=> (a.time||"99:99").localeCompare(b.time||"99:99"));
+}
+function visitsHtml(visits){
+  if(!visits.length) return '<div class="novisit">訪問の予定なし</div>';
+  let html = "";
+  visits.forEach(v=>{
+    html += '<div class="visit'+(v.done?" done":"")+'">';
+    html += '<button class="chk" data-visit-done="'+v.id+'" aria-label="訪問済み">'+(v.done?"✓":"")+'</button>';
+    html += '<div class="vbody"><div class="vstore">'+(v.time?'<span class="vtime">'+esc(v.time)+'</span>':"")+esc(v.store)+'</div>';
+    if(v.memo) html += '<div class="vmemo">'+esc(v.memo)+'</div>';
+    html += '</div><div class="vbtns">';
+    html += '<button class="smallbtn" data-visit-edit="'+v.id+'">✏️</button>';
+    html += '<button class="smallbtn danger" data-visit-del="'+v.id+'">🗑</button>';
+    html += '</div></div>';
+  });
+  return html;
 }
 function openVisitForm(dateK, visit){
   editingVisitId = visit ? visit.id : null;
@@ -255,18 +316,23 @@ $("v-save").addEventListener("click", ()=>{
   }else{
     data.visits.push({ id:uid(), date:date, time:$("v-time").value, store:store, memo:$("v-memo").value.trim(), done:false });
   }
-  save(); closeVisitForm(); renderAll();
+  save(); closeVisitForm();
+  selectedDayKey = date;
+  const sd = parseKey(date);
+  monthCursor = { y: sd.getFullYear(), m: sd.getMonth() };
+  weekOffset = Math.round((mondayOf(sd) - mondayOf(new Date())) / (7*24*60*60*1000));
+  renderAll();
 });
 $("weekPrev").addEventListener("click", ()=>{ weekOffset--; renderSchedule(); });
 $("weekNext").addEventListener("click", ()=>{ weekOffset++; renderSchedule(); });
 $("weekToday").addEventListener("click", ()=>{ weekOffset=0; renderSchedule(); });
-$("weekList").addEventListener("click", e=>{
+function handleVisitClick(e){
   const add = e.target.closest("[data-add-visit]");
   if(add){ openVisitForm(add.getAttribute("data-add-visit"), null); return; }
   const done = e.target.closest("[data-visit-done]");
   if(done){
     const v = data.visits.find(x=>x.id===done.getAttribute("data-visit-done"));
-    if(v){ v.done = !v.done; save(); renderSchedule(); }
+    if(v){ v.done = !v.done; save(); renderAll(); }
     return;
   }
   const ed = e.target.closest("[data-visit-edit]");
@@ -280,9 +346,88 @@ $("weekList").addEventListener("click", e=>{
     const v = data.visits.find(x=>x.id===del.getAttribute("data-visit-del"));
     if(v && confirm(fmtDate(v.date)+"「"+v.store+"」の訪問予定を削除しますか？")){
       data.visits = data.visits.filter(x=>x.id!==v.id);
-      save(); renderSchedule();
+      save(); renderAll();
     }
   }
+}
+$("weekList").addEventListener("click", handleVisitClick);
+$("dayDetail").addEventListener("click", handleVisitClick);
+
+/* ---------- 月カレンダー ---------- */
+function renderMonth(){
+  const y = monthCursor.y, m = monthCursor.m;
+  const tk = todayKey();
+  const cur = new Date();
+  const isCur = y===cur.getFullYear() && m===cur.getMonth();
+  $("monthLabel").textContent = (isCur ? "今月　" : "") + y+"年"+(m+1)+"月";
+  let html = "";
+  ["月","火","水","木","金","土","日"].forEach((w,i)=>{
+    const cls = i<=2 ? " workdow" : i===5 ? " sat" : i===6 ? " sun" : "";
+    html += '<div class="caldow'+cls+'">'+w+'</div>';
+  });
+  const first = mondayOf(new Date(y, m, 1));
+  for(let i=0;i<42;i++){
+    const d = new Date(first); d.setDate(d.getDate()+i);
+    if(i>=35 && d.getMonth()!==m) break; // 6週目が全部翌月なら出さない
+    const k = dateKey(d);
+    const dow = d.getDay();
+    const isWork = dow>=1 && dow<=3;
+    const visits = visitsOf(k);
+    let cls = "calcell";
+    if(isWork) cls += " work";
+    if(dow===6) cls += " sat";
+    if(dow===0) cls += " sun";
+    if(d.getMonth()!==m) cls += " other";
+    if(k===tk) cls += " today";
+    if(k===selectedDayKey) cls += " sel";
+    html += '<div class="'+cls+'" data-cal-day="'+k+'">';
+    html += '<div class="calnum">'+d.getDate()+'</div>';
+    visits.slice(0,2).forEach(v=>{
+      html += '<div class="calvisit'+(v.done?" done":"")+'">'+(v.time?esc(v.time)+" ":"")+esc(v.store)+'</div>';
+    });
+    if(visits.length>2) html += '<div class="calmore">＋'+(visits.length-2)+'件</div>';
+    html += '</div>';
+  }
+  $("calGrid").innerHTML = html;
+  renderDayDetail();
+}
+function renderDayDetail(){
+  const k = selectedDayKey;
+  const d = parseKey(k);
+  const dow = d.getDay();
+  const isWork = dow>=1 && dow<=3;
+  let html = '<div class="day '+(isWork?"work":"off")+(k===todayKey()?" today":"")+'">';
+  html += '<div class="dayhead"><div class="daydate">'+fmtDate(k)+'</div>';
+  if(k===todayKey()) html += '<span class="badge todayb">今日</span>';
+  if(isWork) html += '<span class="badge">仕事</span>';
+  html += '<button class="dayadd" data-add-visit="'+k+'">＋ 訪問</button></div>';
+  html += visitsHtml(visitsOf(k));
+  html += '</div>';
+  $("dayDetail").innerHTML = html;
+}
+function moveMonth(n){
+  const d = new Date(monthCursor.y, monthCursor.m+n, 1);
+  monthCursor = { y: d.getFullYear(), m: d.getMonth() };
+  renderMonth();
+}
+$("monthPrev").addEventListener("click", ()=>moveMonth(-1));
+$("monthNext").addEventListener("click", ()=>moveMonth(1));
+$("monthToday").addEventListener("click", ()=>{
+  const d = new Date();
+  monthCursor = { y: d.getFullYear(), m: d.getMonth() };
+  selectedDayKey = todayKey();
+  renderMonth();
+});
+$("calGrid").addEventListener("click", e=>{
+  const cell = e.target.closest("[data-cal-day]");
+  if(!cell) return;
+  selectedDayKey = cell.getAttribute("data-cal-day");
+  const d = parseKey(selectedDayKey);
+  if(d.getMonth()!==monthCursor.m || d.getFullYear()!==monthCursor.y){
+    monthCursor = { y: d.getFullYear(), m: d.getMonth() };
+  }
+  renderMonth();
+  $("dayDetail").scrollIntoView({behavior:"smooth", block:"nearest"});
 });
 
 /* ---------- やること ---------- */
@@ -398,7 +543,8 @@ $("importFile").addEventListener("change", e=>{
 });
 
 /* ---------- 初期表示 ---------- */
-function renderAll(){ renderSchedule(); renderTodos(); }
+function renderAll(){ renderSchedule(); renderMonth(); renderTodos(); }
+setSchedView(schedView);
 renderAll();
 </script>
 </body>
